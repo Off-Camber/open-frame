@@ -8,6 +8,8 @@ import sys
 from typing import Any
 
 _SUBPROCESS_TIMEOUT_SEC = 30
+_A11Y_MAX_DEPTH = 5
+_A11Y_MAX_ELEMENTS = 400
 
 from openframe.recognize.base import Recognizer, RecognizerResult
 from openframe.recognize.match import MatchMode, text_matches_query
@@ -180,6 +182,155 @@ def _list_frontmost_elements() -> list[dict[str, Any]]:
     if not isinstance(parsed, list):
         raise TypeError("macOS accessibility recognizer returned non-list output.")
     return parsed
+
+
+_FRONT_WINDOW_ELEMENTS_SCRIPT = """
+function safeCall(fn, fallback) {
+  try { return fn(); } catch (e) { return fallback; }
+}
+
+function textOf(value) {
+  if (value === null || value === undefined) return "";
+  if (typeof value === "string" || typeof value === "number" || typeof value === "boolean") {
+    return String(value);
+  }
+  return "";
+}
+
+function collect(elem, depth, out) {
+  if (!elem || depth > __MAX_DEPTH__ || out.length >= __MAX_ELEMENTS__) return;
+  var label = safeCall(function () { return elem.name(); }, "") || "";
+  if (!label) {
+    label = safeCall(function () { return elem.description(); }, "") || "";
+  }
+  var role = safeCall(function () { return elem.role(); }, "") || "";
+  var value = textOf(safeCall(function () { return elem.value(); }, ""));
+  var enabled = safeCall(function () { return elem.enabled(); }, false);
+  var focused = safeCall(function () { return elem.focused(); }, false);
+  var pos = safeCall(function () { return elem.position(); }, null);
+  var size = safeCall(function () { return elem.size(); }, null);
+  var x = 0, y = 0, w = 0, h = 0;
+  var positionRead = false;
+  if (pos) {
+    if (Array.isArray(pos) && pos.length >= 2) { x = Number(pos[0]); y = Number(pos[1]); positionRead = true; }
+    else if (pos.x !== undefined && pos.y !== undefined) { x = Number(pos.x); y = Number(pos.y); positionRead = true; }
+  }
+  if (size) {
+    if (Array.isArray(size) && size.length >= 2) { w = Number(size[0]); h = Number(size[1]); }
+    else if (size.width !== undefined && size.height !== undefined) {
+      w = Number(size.width); h = Number(size.height);
+    }
+  }
+
+  if (positionRead && isFinite(x) && isFinite(y)) {
+    out.push({
+      role: String(role),
+      label: String(label),
+      value: value,
+      x: x,
+      y: y,
+      width: w,
+      height: h,
+      enabled: Boolean(enabled),
+      focused: Boolean(focused),
+      position_read: true
+    });
+  }
+
+  var children = safeCall(function () { return elem.uiElements(); }, []);
+  for (var i = 0; i < children.length; i++) {
+    collect(children[i], depth + 1, out);
+  }
+}
+
+var se = Application("System Events");
+var procs = se.applicationProcesses.whose({ frontmost: true });
+if (procs.length === 0) {
+  JSON.stringify([]);
+} else {
+  var root = procs[0];
+  var windows = safeCall(function () { return root.windows(); }, []);
+  var out = [];
+  if (windows && windows.length > 0) {
+    collect(windows[0], 0, out);
+  }
+  JSON.stringify(out);
+}
+""".strip()
+_FRONT_WINDOW_ELEMENTS_SCRIPT = _FRONT_WINDOW_ELEMENTS_SCRIPT.replace(
+    "__MAX_DEPTH__", str(_A11Y_MAX_DEPTH)
+).replace("__MAX_ELEMENTS__", str(_A11Y_MAX_ELEMENTS))
+
+
+def list_front_window_elements() -> list[dict[str, Any]]:
+    """Return accessibility elements of the front window.
+
+    Each entry has role, label, value, bounds, enabled, and focused.
+    Bounds are logical click coordinates. Elements with no position are omitted.
+    """
+    return elements_from_script(_read_front_window_elements())
+
+
+def elements_from_script(payload: Any) -> list[dict[str, Any]]:
+    """Turn a front-window script payload into elements, applying the count limit."""
+    if not isinstance(payload, list):
+        raise TypeError("macOS accessibility recognizer returned non-list output.")
+    elements: list[dict[str, Any]] = []
+    for item in payload:
+        if len(elements) >= _A11Y_MAX_ELEMENTS:
+            break
+        element = _element_from_script(item)
+        if element is not None:
+            elements.append(element)
+    return elements
+
+
+def _element_from_script(item: Any) -> dict[str, Any] | None:
+    if not isinstance(item, dict) or item.get("position_read") is False:
+        return None
+    if "x" not in item or "y" not in item:
+        return None
+    try:
+        x = int(item["x"])
+        y = int(item["y"])
+        width = int(item.get("width", 0))
+        height = int(item.get("height", 0))
+    except (TypeError, ValueError):
+        return None
+    value = item.get("value")
+    text = value.strip() if isinstance(value, str) else ""
+    return {
+        "role": str(item.get("role") or ""),
+        "label": str(item.get("label") or ""),
+        "value": text or None,
+        "bounds": {"x": x, "y": y, "width": width, "height": height},
+        "enabled": item.get("enabled") is True,
+        "focused": item.get("focused") is True,
+    }
+
+
+def _read_front_window_elements() -> Any:
+    try:
+        completed = subprocess.run(
+            ["osascript", "-l", "JavaScript", "-e", _FRONT_WINDOW_ELEMENTS_SCRIPT],
+            check=False,
+            capture_output=True,
+            text=True,
+            timeout=_SUBPROCESS_TIMEOUT_SEC,
+        )
+    except subprocess.TimeoutExpired as exc:
+        raise RuntimeError(
+            f"macOS accessibility query timed out after {_SUBPROCESS_TIMEOUT_SEC:g}s."
+        ) from exc
+    if completed.returncode != 0:
+        message = (
+            completed.stderr.strip() or completed.stdout.strip() or "unknown accessibility error"
+        )
+        raise RuntimeError(f"macOS accessibility query failed: {message}")
+    try:
+        return json.loads(completed.stdout.strip() or "[]")
+    except json.JSONDecodeError as exc:
+        raise RuntimeError("macOS accessibility recognizer returned invalid JSON.") from exc
 
 
 _CARET_TEXT_LIMIT = 240
