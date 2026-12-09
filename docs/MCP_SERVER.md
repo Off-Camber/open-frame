@@ -65,7 +65,7 @@ Edit Claude Desktop MCP config (macOS path typically
 
 Use the Python interpreter from the virtualenv where Open Frame is installed.
 After saving, restart Claude Desktop and confirm the Open Frame tools appear
-(`capture`, `find`, `click`, `type`, `key`, `scroll`, `run_flow`, `get_run_artifacts`).
+(`capture`, `elements`, `find`, `click`, `type`, `key`, `scroll`, `run_flow`, `get_run_artifacts`).
 
 ## Tool arguments
 
@@ -77,6 +77,13 @@ command line still send input unless you pass `--dry-run`.
 `mode` defaults to `screen` (`screen`, `window`, or `region`). `window_title`
 and `window_id` select a window. `x`, `y`, `width`, and `height` select a
 region. `out_path` is optional.
+
+### `elements`
+
+`window_title` and `window_id` are optional and choose a window the way `capture`
+does. List the numbered controls in one window. Bring that window to the front
+first, or accessibility is skipped. Click by element number with the same
+`snapshot_id`. Do not click from an older snapshot.
 
 ### `find`
 

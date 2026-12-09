@@ -262,6 +262,51 @@ _FRONT_WINDOW_ELEMENTS_SCRIPT = _FRONT_WINDOW_ELEMENTS_SCRIPT.replace(
 ).replace("__MAX_ELEMENTS__", str(_A11Y_MAX_ELEMENTS))
 
 
+_FRONTMOST_PROCESS_SCRIPT = """
+var se = Application("System Events");
+var procs = se.applicationProcesses.whose({ frontmost: true });
+if (procs.length === 0) {
+  JSON.stringify("");
+} else {
+  var name = "";
+  try { name = String(procs[0].name()); } catch (e) { name = ""; }
+  JSON.stringify(name);
+}
+""".strip()
+
+
+def frontmost_process_name() -> str:
+    """Return the frontmost process name, or empty when none is frontmost."""
+    payload = _read_osascript_json(_FRONTMOST_PROCESS_SCRIPT)
+    if not isinstance(payload, str):
+        return ""
+    return payload
+
+
+def _read_osascript_json(script: str) -> Any:
+    try:
+        completed = subprocess.run(
+            ["osascript", "-l", "JavaScript", "-e", script],
+            check=False,
+            capture_output=True,
+            text=True,
+            timeout=_SUBPROCESS_TIMEOUT_SEC,
+        )
+    except subprocess.TimeoutExpired as exc:
+        raise RuntimeError(
+            f"macOS accessibility query timed out after {_SUBPROCESS_TIMEOUT_SEC:g}s."
+        ) from exc
+    if completed.returncode != 0:
+        message = (
+            completed.stderr.strip() or completed.stdout.strip() or "unknown accessibility error"
+        )
+        raise RuntimeError(f"macOS accessibility query failed: {message}")
+    try:
+        return json.loads(completed.stdout.strip() or "null")
+    except json.JSONDecodeError as exc:
+        raise RuntimeError("macOS accessibility recognizer returned invalid JSON.") from exc
+
+
 def list_front_window_elements() -> list[dict[str, Any]]:
     """Return accessibility elements of the front window.
 

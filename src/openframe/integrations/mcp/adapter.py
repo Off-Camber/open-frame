@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import os
 import sys
 import tempfile
@@ -18,22 +19,27 @@ from openframe import doctor as doctor_mod
 from openframe.act import ActError, Actuator
 from openframe.cancel import bind_tool_cancellation, reset_tool_cancellation
 from openframe.capture import CaptureError, region, screen, window
-from openframe.capture.sidecar import load_frame_sidecar, sidecar_path
+from openframe.capture.sidecar import load_frame_sidecar, sidecar_path, write_frame_sidecar
 from openframe.desktop_access import (
     read_display_power,
     screen_unavailable_message,
 )
 from openframe.flow import load_flow
-from openframe.recognize.a11y.macos import focused_caret
+from openframe.recognize.a11y.macos import (
+    focused_caret,
+    frontmost_process_name,
+    list_front_window_elements,
+)
 from openframe.recognize.coords import select_target
 from openframe.recognize.defaults import build_default_locator, recognition_options_from_mapping
+from openframe.recognize.elements import merge_elements
 from openframe.recognize.locator import Locator
 from openframe.recognize.match import (
     ensure_actionable_match_count,
     explicit_selector,
     normalize_text,
 )
-from openframe.recognize.ocr.tesseract import OcrError, label_in_frame
+from openframe.recognize.ocr.tesseract import OcrError, label_in_frame, ocr_controls
 from openframe.runner import FlowRunner
 from openframe.runs import lookup_run_directory, run_directory
 from openframe.types import Frame, StepResult
@@ -54,7 +60,7 @@ _CARET_SENTENCE = (
     "element after the action. caret is null when that element cannot be read. "
     "A dry run omits caret."
 )
-_TOOLS_WITH_RUN_ID = frozenset({"click", "run_flow"})
+_TOOLS_WITH_RUN_ID = frozenset({"click", "elements", "run_flow"})
 _mcp_call_lock = threading.Lock()
 _timeout_warnings_sent: set[str] = set()
 
@@ -82,6 +88,27 @@ MCP_TOOLS: tuple[dict[str, Any], ...] = (
             "timeout",
             "internal_error",
             "busy",
+        ],
+    },
+    {
+        "name": "elements",
+        "description": (
+            "List the numbered controls in one window. Bring that window to the "
+            "front first, or accessibility is skipped. Click by element number with "
+            "the same snapshot_id. Do not click from an older snapshot."
+        ),
+        "required_args": [],
+        "optional_args": ["window_title", "window_id"],
+        "error_codes": [
+            "validation_error",
+            "capture_error",
+            "permission_denied",
+            "screen_unavailable",
+            "runtime_error",
+            "timeout",
+            "internal_error",
+            "busy",
+            "ocr_error",
         ],
     },
     {
@@ -272,6 +299,7 @@ def call_mcp_tool(tool: str, args: dict[str, Any] | None = None) -> dict[str, An
     payload = dict(args or {})
     dispatch = {
         "capture": _tool_capture,
+        "elements": _tool_elements,
         "find": _tool_find,
         "click": _tool_click,
         "type": _tool_type,
@@ -494,6 +522,62 @@ def _tool_capture(args: dict[str, Any]) -> tuple[dict[str, Any], str | None, dic
 
     artifacts = {"run_dir": str(run_directory(run_id))} if run_id else {}
     return {"frame": _frame_to_dict(frame), "mode": mode}, run_id, artifacts
+
+
+def _tool_elements(args: dict[str, Any]) -> tuple[dict[str, Any], str | None, dict[str, Any]]:
+    _require_desktop(capture=True, interact=False)
+    run_id = _default_run_id()
+    run_dir = run_directory(run_id)
+    image_path = run_dir / "capture.png"
+    frame = window(
+        title=_optional_string(args.get("window_title")),
+        window_id=_optional_int(args.get("window_id")),
+        out_path=str(image_path),
+    )
+    write_frame_sidecar(frame)
+
+    owner = str(frame.metadata.get("window_owner") or "")
+    front = frontmost_process_name().strip()
+    if front.casefold() != owner.casefold():
+        accessibility_elements: list[dict[str, Any]] = []
+        accessibility_status = "skipped: window not frontmost"
+    else:
+        try:
+            accessibility_elements = list_front_window_elements()
+            accessibility_status = "read"
+        except Exception as exc:  # noqa: BLE001
+            accessibility_elements = []
+            accessibility_status = str(exc)
+
+    elements, cut = merge_elements(accessibility_elements, ocr_controls(frame), frame)
+    window_info = {
+        "id": frame.metadata.get("window_id"),
+        "title": frame.metadata.get("window_title"),
+        "owner": frame.metadata.get("window_owner"),
+    }
+    elements_path = run_dir / "elements.json"
+    elements_path.write_text(
+        json.dumps(
+            {"window": window_info, "scale": frame.scale_factor, "elements": elements, "cut": cut},
+            indent=2,
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+    data = {
+        "snapshot_id": run_id,
+        "window": window_info,
+        "scale": frame.scale_factor,
+        "accessibility": accessibility_status,
+        "elements": elements,
+        "cut": cut,
+    }
+    artifacts = {
+        "run_dir": str(run_dir),
+        "image_path": frame.image_path or str(image_path),
+        "elements_path": str(elements_path),
+    }
+    return data, run_id, artifacts
 
 
 def _tool_find(args: dict[str, Any]) -> tuple[dict[str, Any], str | None, dict[str, Any]]:
