@@ -26,6 +26,7 @@ from openframe.desktop_access import (
 )
 from openframe.flow import load_flow
 from openframe.recognize.a11y.macos import (
+    _A11Y_MAX_ELEMENTS,
     focused_caret,
     frontmost_process_name,
     list_front_window_elements,
@@ -526,7 +527,7 @@ def _tool_capture(args: dict[str, Any]) -> tuple[dict[str, Any], str | None, dic
 
 def _tool_elements(args: dict[str, Any]) -> tuple[dict[str, Any], str | None, dict[str, Any]]:
     _require_desktop(capture=True, interact=False)
-    run_id = _default_run_id()
+    run_id = _optional_string(args.get("run_id")) or _default_run_id()
     run_dir = run_directory(run_id)
     image_path = run_dir / "capture.png"
     frame = window(
@@ -537,17 +538,53 @@ def _tool_elements(args: dict[str, Any]) -> tuple[dict[str, Any], str | None, di
     write_frame_sidecar(frame)
 
     owner = str(frame.metadata.get("window_owner") or "")
-    front = frontmost_process_name().strip()
-    if front.casefold() != owner.casefold():
-        accessibility_elements: list[dict[str, Any]] = []
-        accessibility_status = "skipped: window not frontmost"
-    else:
-        try:
+    try:
+        front = frontmost_process_name().strip()
+        if front.casefold() != owner.casefold():
+            accessibility_elements: list[dict[str, Any]] = []
+            accessibility_status = "skipped: window not frontmost"
+        else:
             accessibility_elements = list_front_window_elements()
-            accessibility_status = "read"
-        except Exception as exc:  # noqa: BLE001
-            accessibility_elements = []
-            accessibility_status = str(exc)
+            front_window = next(
+                (
+                    item
+                    for item in accessibility_elements
+                    if str(item.get("role") or "") == "AXWindow"
+                ),
+                None,
+            )
+            bounds = front_window.get("bounds") if front_window is not None else None
+            scale = frame.scale_factor if frame.scale_factor > 0 else 1.0
+            expected = (
+                frame.origin_x,
+                frame.origin_y,
+                frame.width / scale,
+                frame.height / scale,
+            )
+            actual: tuple[float, float, float, float] | None = None
+            if isinstance(bounds, dict):
+                try:
+                    actual = (
+                        float(bounds["x"]),
+                        float(bounds["y"]),
+                        float(bounds["width"]),
+                        float(bounds["height"]),
+                    )
+                except (KeyError, TypeError, ValueError):
+                    actual = None
+            matches = actual is not None and all(
+                abs(left - right) <= 2 for left, right in zip(actual, expected, strict=True)
+            )
+            if not matches:
+                accessibility_elements = []
+                accessibility_status = "skipped: captured window is not the front window"
+            elif len(accessibility_elements) == _A11Y_MAX_ELEMENTS:
+                accessibility_status = f"read, truncated at {_A11Y_MAX_ELEMENTS}"
+            else:
+                accessibility_status = "read"
+    except Exception as exc:  # noqa: BLE001
+        accessibility_elements = []
+        accessibility_status = str(exc)
 
     elements, cut = merge_elements(accessibility_elements, ocr_controls(frame), frame)
     window_info = {

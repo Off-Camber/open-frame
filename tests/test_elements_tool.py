@@ -10,6 +10,7 @@ import pytest
 from openframe.capture.sidecar import load_frame_sidecar
 from openframe.integrations.mcp.adapter import call_mcp_tool, list_mcp_tools
 from openframe.integrations.mcp.server import create_mcp_server
+from openframe.recognize.a11y.macos import _A11Y_MAX_ELEMENTS
 from openframe.types import Frame
 
 pytest.importorskip("mcp")
@@ -55,6 +56,19 @@ def _install(monkeypatch: pytest.MonkeyPatch, tmp_path: Path, *, frontmost: str,
     monkeypatch.setattr("openframe.integrations.mcp.adapter.ocr_controls", ocr)
 
 
+def _front_window(**bounds: float) -> dict[str, object]:
+    box = {"x": 4.0, "y": 6.0, "width": 100.0, "height": 50.0}
+    box.update(bounds)
+    return {
+        "role": "AXWindow",
+        "label": "Notes",
+        "value": None,
+        "bounds": box,
+        "enabled": True,
+        "focused": False,
+    }
+
+
 def _button() -> dict[str, object]:
     return {
         "role": "AXButton",
@@ -73,7 +87,7 @@ def test_elements_saves_the_capture_sidecar_and_list(
 
     def a11y() -> list[dict[str, object]]:
         seen["a11y"] += 1
-        return [_button()]
+        return [_front_window(), _button()]
 
     _install(monkeypatch, tmp_path, frontmost="notes", a11y=a11y)
     result = call_mcp_tool("elements", {"window_title": "Notes"})
@@ -130,6 +144,65 @@ def test_elements_records_an_accessibility_error(
     assert result["ok"] is True
     assert result["data"]["accessibility"] == "permission denied"
     assert result["data"]["elements"][0]["source"] == "ocr"
+
+
+def test_elements_uses_the_supplied_run_id(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    _install(monkeypatch, tmp_path, frontmost="Notes", a11y=lambda: [_front_window(), _button()])
+    result = call_mcp_tool("elements", {"window_title": "Notes", "run_id": "given-9"})
+
+    assert result["ok"] is True
+    assert result["run_id"] == "given-9"
+    assert result["data"]["snapshot_id"] == "given-9"
+    assert Path(result["artifacts"]["run_dir"]) == tmp_path / "given-9"
+    assert (tmp_path / "given-9" / "capture.png").is_file()
+    assert (tmp_path / "given-9" / "elements.json").is_file()
+
+
+def test_elements_keeps_ocr_when_the_frontmost_name_raises(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    def a11y() -> list[dict[str, object]]:
+        raise AssertionError("accessibility must not be read")
+
+    def frontmost() -> str:
+        raise RuntimeError("timed out")
+
+    _install(monkeypatch, tmp_path, frontmost="Notes", a11y=a11y)
+    monkeypatch.setattr("openframe.integrations.mcp.adapter.frontmost_process_name", frontmost)
+    result = call_mcp_tool("elements", {})
+
+    assert result["ok"] is True
+    assert result["data"]["accessibility"] == "timed out"
+    assert result["data"]["elements"][0]["source"] == "ocr"
+    assert result["data"]["elements"][0]["label"] == "Post"
+
+
+def test_elements_skips_a_front_window_with_different_bounds(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    _install(
+        monkeypatch,
+        tmp_path,
+        frontmost="Notes",
+        a11y=lambda: [_front_window(x=8), _button()],
+    )
+    result = call_mcp_tool("elements", {})
+
+    assert result["ok"] is True
+    assert result["data"]["accessibility"] == "skipped: captured window is not the front window"
+    assert result["data"]["elements"][0]["source"] == "ocr"
+
+
+def test_elements_marks_a_full_accessibility_list_as_truncated(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    full = [_front_window(), *(_button() for _ in range(_A11Y_MAX_ELEMENTS - 1))]
+    _install(monkeypatch, tmp_path, frontmost="Notes", a11y=lambda: full)
+    result = call_mcp_tool("elements", {})
+
+    assert result["ok"] is True
+    assert result["data"]["accessibility"] == f"read, truncated at {_A11Y_MAX_ELEMENTS}"
+    assert result["data"]["elements"][0]["source"] == "both"
 
 
 def test_elements_is_listed_by_the_server_and_list_tools() -> None:

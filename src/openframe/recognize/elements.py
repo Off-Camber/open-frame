@@ -23,6 +23,7 @@ CONTAINER_ROLES = frozenset(
         "AXTable",
         "AXOutline",
         "AXLayoutArea",
+        "AXWebArea",
     }
 )
 

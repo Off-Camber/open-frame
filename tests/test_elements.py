@@ -96,6 +96,17 @@ def test_overlapping_accessibility_boxes_keep_the_smallest() -> None:
     ]
 
 
+def test_web_area_is_dropped() -> None:
+    elements, _cut = merge_elements(
+        [_accessibility(role="AXWebArea", label="Page", x=0, y=0, width=180, height=80)],
+        [_ocr("Post", 20, 24)],
+        _frame(),
+    )
+
+    assert [item["label"] for item in elements] == ["Post"]
+    assert elements[0]["source"] == "ocr"
+
+
 def test_container_is_dropped() -> None:
     elements, _cut = merge_elements(
         [
