@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import os
 import sys
 import tempfile
@@ -18,25 +19,31 @@ from openframe import doctor as doctor_mod
 from openframe.act import ActError, Actuator
 from openframe.cancel import bind_tool_cancellation, reset_tool_cancellation
 from openframe.capture import CaptureError, region, screen, window
-from openframe.capture.sidecar import load_frame_sidecar, sidecar_path
+from openframe.capture.sidecar import load_frame_sidecar, sidecar_path, write_frame_sidecar
 from openframe.desktop_access import (
     read_display_power,
     screen_unavailable_message,
 )
 from openframe.flow import load_flow
-from openframe.recognize.a11y.macos import focused_caret
+from openframe.recognize.a11y.macos import (
+    _A11Y_MAX_ELEMENTS,
+    focused_caret,
+    frontmost_process_name,
+    list_front_window_elements,
+)
 from openframe.recognize.coords import select_target
 from openframe.recognize.defaults import build_default_locator, recognition_options_from_mapping
+from openframe.recognize.elements import merge_elements
 from openframe.recognize.locator import Locator
 from openframe.recognize.match import (
     ensure_actionable_match_count,
     explicit_selector,
     normalize_text,
 )
-from openframe.recognize.ocr.tesseract import OcrError, label_in_frame
+from openframe.recognize.ocr.tesseract import OcrError, label_in_frame, ocr_controls
 from openframe.runner import FlowRunner
 from openframe.runs import lookup_run_directory, run_directory
-from openframe.types import Frame, StepResult
+from openframe.types import Frame, StepResult, Target
 from openframe.verify import write_step_artifacts
 
 MCP_CONTRACT_VERSION = "v0.3.0"
@@ -54,7 +61,7 @@ _CARET_SENTENCE = (
     "element after the action. caret is null when that element cannot be read. "
     "A dry run omits caret."
 )
-_TOOLS_WITH_RUN_ID = frozenset({"click", "run_flow"})
+_TOOLS_WITH_RUN_ID = frozenset({"click", "elements", "run_flow"})
 _mcp_call_lock = threading.Lock()
 _timeout_warnings_sent: set[str] = set()
 
@@ -82,6 +89,27 @@ MCP_TOOLS: tuple[dict[str, Any], ...] = (
             "timeout",
             "internal_error",
             "busy",
+        ],
+    },
+    {
+        "name": "elements",
+        "description": (
+            "List the numbered controls in one window. Bring that window to the "
+            "front first, or accessibility is skipped. Click by element number with "
+            "the same snapshot_id. Do not click from an older snapshot."
+        ),
+        "required_args": [],
+        "optional_args": ["window_title", "window_id"],
+        "error_codes": [
+            "validation_error",
+            "capture_error",
+            "permission_denied",
+            "screen_unavailable",
+            "runtime_error",
+            "timeout",
+            "internal_error",
+            "busy",
+            "ocr_error",
         ],
     },
     {
@@ -114,10 +142,16 @@ MCP_TOOLS: tuple[dict[str, Any], ...] = (
             "pass dry_run=false to send the click. When click returns ambiguous_target, "
             "stop. Do not guess with a selector. A live click includes clicked_label, "
             "the control's words at the click point, read from an after screenshot "
-            "taken after that control changes. " + _CARET_SENTENCE
+            "taken after that control changes. "
+            + _CARET_SENTENCE
+            + " Or pass element and snapshot_id from elements to click by number; "
+            "stale_snapshot means the window changed and nothing was clicked."
         ),
-        "required_args": ["query"],
+        "required_args": [],
         "optional_args": [
+            "query",
+            "element",
+            "snapshot_id",
             "anchor",
             "kind",
             "dry_run",
@@ -130,6 +164,7 @@ MCP_TOOLS: tuple[dict[str, Any], ...] = (
         ],
         "error_codes": [
             "not_found",
+            "stale_snapshot",
             "ambiguous_target",
             "validation_error",
             "capture_error",
@@ -272,6 +307,7 @@ def call_mcp_tool(tool: str, args: dict[str, Any] | None = None) -> dict[str, An
     payload = dict(args or {})
     dispatch = {
         "capture": _tool_capture,
+        "elements": _tool_elements,
         "find": _tool_find,
         "click": _tool_click,
         "type": _tool_type,
@@ -496,6 +532,98 @@ def _tool_capture(args: dict[str, Any]) -> tuple[dict[str, Any], str | None, dic
     return {"frame": _frame_to_dict(frame), "mode": mode}, run_id, artifacts
 
 
+def _tool_elements(args: dict[str, Any]) -> tuple[dict[str, Any], str | None, dict[str, Any]]:
+    _require_desktop(capture=True, interact=False)
+    run_id = _optional_string(args.get("run_id")) or _default_run_id()
+    run_dir = run_directory(run_id)
+    image_path = run_dir / "capture.png"
+    frame = window(
+        title=_optional_string(args.get("window_title")),
+        window_id=_optional_int(args.get("window_id")),
+        out_path=str(image_path),
+    )
+    write_frame_sidecar(frame)
+
+    owner = str(frame.metadata.get("window_owner") or "")
+    try:
+        front = frontmost_process_name().strip()
+        if front.casefold() != owner.casefold():
+            accessibility_elements: list[dict[str, Any]] = []
+            accessibility_status = "skipped: window not frontmost"
+        else:
+            accessibility_elements = list_front_window_elements()
+            front_window = next(
+                (
+                    item
+                    for item in accessibility_elements
+                    if str(item.get("role") or "") == "AXWindow"
+                ),
+                None,
+            )
+            bounds = front_window.get("bounds") if front_window is not None else None
+            scale = frame.scale_factor if frame.scale_factor > 0 else 1.0
+            expected = (
+                frame.origin_x,
+                frame.origin_y,
+                frame.width / scale,
+                frame.height / scale,
+            )
+            actual: tuple[float, float, float, float] | None = None
+            if isinstance(bounds, dict):
+                try:
+                    actual = (
+                        float(bounds["x"]),
+                        float(bounds["y"]),
+                        float(bounds["width"]),
+                        float(bounds["height"]),
+                    )
+                except (KeyError, TypeError, ValueError):
+                    actual = None
+            matches = actual is not None and all(
+                abs(left - right) <= 2 for left, right in zip(actual, expected, strict=True)
+            )
+            if not matches:
+                accessibility_elements = []
+                accessibility_status = "skipped: captured window is not the front window"
+            elif len(accessibility_elements) == _A11Y_MAX_ELEMENTS:
+                accessibility_status = f"read, truncated at {_A11Y_MAX_ELEMENTS}"
+            else:
+                accessibility_status = "read"
+    except Exception as exc:  # noqa: BLE001
+        accessibility_elements = []
+        accessibility_status = str(exc)
+
+    elements, cut = merge_elements(accessibility_elements, ocr_controls(frame), frame)
+    window_info = {
+        "id": frame.metadata.get("window_id"),
+        "title": frame.metadata.get("window_title"),
+        "owner": frame.metadata.get("window_owner"),
+    }
+    elements_path = run_dir / "elements.json"
+    elements_path.write_text(
+        json.dumps(
+            {"window": window_info, "scale": frame.scale_factor, "elements": elements, "cut": cut},
+            indent=2,
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+    data = {
+        "snapshot_id": run_id,
+        "window": window_info,
+        "scale": frame.scale_factor,
+        "accessibility": accessibility_status,
+        "elements": elements,
+        "cut": cut,
+    }
+    artifacts = {
+        "run_dir": str(run_dir),
+        "image_path": frame.image_path or str(image_path),
+        "elements_path": str(elements_path),
+    }
+    return data, run_id, artifacts
+
+
 def _tool_find(args: dict[str, Any]) -> tuple[dict[str, Any], str | None, dict[str, Any]]:
     query = _required_string(args, "query")
     strategy = str(args.get("strategy", "first")).strip()
@@ -585,6 +713,8 @@ def _discard_temp_capture(frame: Frame) -> None:
 
 
 def _tool_click(args: dict[str, Any]) -> tuple[dict[str, Any], str | None, dict[str, Any]]:
+    if args.get("element") is not None:
+        return _tool_click_element(args)
     query = _required_string(args, "query")
     anchor = str(args.get("anchor", "center")).strip()
     click_kind = str(args.get("kind", "click")).strip()
@@ -657,6 +787,122 @@ def _tool_click(args: dict[str, Any]) -> tuple[dict[str, Any], str | None, dict[
         data["recognizer_errors"] = list(recognizer_errors)
     artifacts = {"step_dir": str(artifact_dir)}
     return data, run_id, artifacts
+
+
+def _tool_click_element(args: dict[str, Any]) -> tuple[dict[str, Any], str | None, dict[str, Any]]:
+    if _optional_string(args.get("query")):
+        raise ValueError("click requires exactly one of query or element.")
+    snapshot_id = _optional_string(args.get("snapshot_id"))
+    if snapshot_id is None:
+        raise ValueError("element requires snapshot_id.")
+    element_number = args.get("element")
+    if isinstance(element_number, bool) or not isinstance(element_number, int):
+        raise ValueError("element must be an integer.")  # noqa: TRY004
+
+    run_id = _optional_string(args.get("run_id")) or _default_run_id()
+    snapshot_dir = lookup_run_directory(snapshot_id)
+    elements_path = snapshot_dir / "elements.json" if snapshot_dir is not None else None
+    if snapshot_dir is None or elements_path is None or not elements_path.is_file():
+        raise MCPToolError(
+            code="not_found",
+            message=f"Snapshot {snapshot_id} was not found.",
+            run_id=run_id,
+        )
+    saved = json.loads(elements_path.read_text(encoding="utf-8"))
+    elements = saved.get("elements") if isinstance(saved, dict) else None
+    if not isinstance(elements, list):
+        raise ValueError(f"Snapshot {snapshot_id} has no element list.")  # noqa: TRY004
+    chosen = next(
+        (item for item in elements if isinstance(item, dict) and item.get("id") == element_number),
+        None,
+    )
+    if chosen is None:
+        raise ValueError(f"element {element_number} is not in snapshot {snapshot_id}.")
+
+    dry_run = _dry_run(args)
+    click_kind = str(args.get("kind", "click")).strip()
+    _require_desktop(capture=True, interact=not dry_run)
+    window_info = saved.get("window") if isinstance(saved.get("window"), dict) else {}
+    image_path = run_directory(run_id) / "capture.png"
+    try:
+        frame = window(window_id=_optional_int(window_info.get("id")), out_path=str(image_path))
+    except CaptureError as exc:
+        _raise_stale_snapshot(snapshot_id, element_number, str(exc), run_id)
+    write_frame_sidecar(frame)
+
+    saved_scale = saved.get("scale")
+    if not isinstance(saved_scale, int | float) or float(saved_scale) != frame.scale_factor:
+        _raise_stale_snapshot(snapshot_id, element_number, "The window scale changed.", run_id)
+    label = str(chosen.get("label") or "").strip()
+    bounds = chosen.get("bounds") if isinstance(chosen.get("bounds"), dict) else {}
+    try:
+        origin_x = int(bounds["x"])
+        origin_y = int(bounds["y"])
+        width = int(bounds["width"])
+        height = int(bounds["height"])
+    except (KeyError, TypeError, ValueError) as exc:
+        raise ValueError(f"element {element_number} has no bounds.") from exc
+    if label:
+        centre_x = origin_x + width // 2
+        centre_y = origin_y + height // 2
+        seen = label_in_frame(frame, centre_x, centre_y) or ""
+        if normalize_text(label) not in normalize_text(seen):
+            _raise_stale_snapshot(
+                snapshot_id, element_number, "The control's words changed.", run_id
+            )
+
+    target = Target(
+        x=origin_x,
+        y=origin_y,
+        width=width,
+        height=height,
+        confidence=1.0,
+        source="element",
+        coordinate_space="logical",
+        label=label or None,
+        text=label or None,
+    )
+    actuator = Actuator(dry_run=dry_run)
+    point = actuator.click_target(
+        target,
+        anchor="center",
+        kind=click_kind,
+        scale_factor=frame.scale_factor,
+        origin=(frame.origin_x, frame.origin_y),
+    )
+    after, clicked_label = _after_click(frame, point, label, dry_run=dry_run)
+    artifact_dir = write_step_artifacts(
+        run_id=run_id,
+        step_id="mcp-click",
+        before=frame,
+        after=after,
+        verification=None,
+    )
+    data = {
+        "query": None,
+        "element": element_number,
+        "snapshot_id": snapshot_id,
+        "anchor": "center",
+        "kind": click_kind,
+        "dry_run": dry_run,
+        "expect_one": _as_bool(args.get("expect_one", False)),
+        "selector": explicit_selector(args.get("selector")) or "first",
+        "point": {"x": point[0], "y": point[1]},
+        "target": asdict(target),
+    }
+    if not dry_run:
+        data["clicked_label"] = clicked_label
+        data["caret"] = focused_caret()
+    return data, run_id, {"step_dir": str(artifact_dir)}
+
+
+def _raise_stale_snapshot(snapshot_id: str, element: int, reason: str, run_id: str) -> None:
+    raise MCPToolError(
+        code="stale_snapshot",
+        message=reason,
+        data={"snapshot_id": snapshot_id, "element": element, "reason": reason},
+        run_id=run_id,
+    )
 
 
 def _tool_type(args: dict[str, Any]) -> tuple[dict[str, Any], str | None, dict[str, Any]]:

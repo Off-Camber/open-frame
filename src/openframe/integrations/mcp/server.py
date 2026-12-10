@@ -95,6 +95,19 @@ def create_mcp_server():  # type: ignore[no-untyped-def]
         )
 
     @server.tool(
+        name="elements",
+        description=_tool_description("elements"),
+    )
+    def elements(
+        window_title: str | None = None,
+        window_id: int | None = None,
+    ) -> dict[str, Any]:
+        return call_mcp_tool(
+            "elements",
+            _tool_args(window_title=window_title, window_id=window_id),
+        )
+
+    @server.tool(
         name="find",
         description=_tool_description("find"),
     )
@@ -131,6 +144,8 @@ def create_mcp_server():  # type: ignore[no-untyped-def]
         selector: TargetSelector | None = None,
         template: str | None = None,
         template_threshold: float | None = None,
+        element: int | None = None,
+        snapshot_id: str | None = None,
     ) -> dict[str, Any]:
         return call_mcp_tool(
             "click",
@@ -145,6 +160,8 @@ def create_mcp_server():  # type: ignore[no-untyped-def]
                 selector=selector,
                 template=template,
                 template_threshold=template_threshold,
+                element=element,
+                snapshot_id=snapshot_id,
             ),
         )
 

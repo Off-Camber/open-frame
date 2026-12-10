@@ -33,6 +33,7 @@ SAFETY_RULES = (
 
 EXPECTED_TOOLS = {
     "capture",
+    "elements",
     "find",
     "click",
     "type",
