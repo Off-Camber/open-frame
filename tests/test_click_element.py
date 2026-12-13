@@ -174,17 +174,22 @@ def test_vanished_window_is_stale(monkeypatch: pytest.MonkeyPatch, tmp_path: Pat
     assert clicks["asked"] == []
 
 
-def test_blank_query_with_element_clicks_the_element(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
-) -> None:
+def test_element_click_omits_query(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     clicks = _install(monkeypatch, tmp_path)
-    result = call_mcp_tool(
-        "click", {"query": "", "element": 1, "snapshot_id": "snap-1", "run_id": "click-1"}
-    )
+    result = call_mcp_tool("click", {"element": 1, "snapshot_id": "snap-1", "run_id": "click-1"})
 
     assert result["ok"] is True
+    assert result["data"]["query"] is None
     assert result["data"]["element"] == 1
     assert clicks["asked"] == [CENTRE]
+
+
+def test_click_with_neither_query_nor_element_is_rejected() -> None:
+    result = call_mcp_tool("click", {})
+
+    assert result["ok"] is False
+    assert result["error"]["code"] == "validation_error"
+    assert result["error"]["message"] == "click requires exactly one of query or element."
 
 
 def test_query_and_element_together_are_rejected(

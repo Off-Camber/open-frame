@@ -715,6 +715,8 @@ def _discard_temp_capture(frame: Frame) -> None:
 def _tool_click(args: dict[str, Any]) -> tuple[dict[str, Any], str | None, dict[str, Any]]:
     if args.get("element") is not None:
         return _tool_click_element(args)
+    if _optional_string(args.get("query")) is None:
+        raise ValueError("click requires exactly one of query or element.")
     query = _required_string(args, "query")
     anchor = str(args.get("anchor", "center")).strip()
     click_kind = str(args.get("kind", "click")).strip()

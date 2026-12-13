@@ -134,7 +134,7 @@ def create_mcp_server():  # type: ignore[no-untyped-def]
         description=_tool_description("click"),
     )
     def click(
-        query: str,
+        query: str | None = None,
         anchor: ClickAnchor = "center",
         kind: ClickKind = "click",
         dry_run: bool = True,

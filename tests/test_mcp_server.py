@@ -67,9 +67,11 @@ def test_create_mcp_server_lists_tools_with_schemas() -> None:
 
             click_schema = by_name["click"].inputSchema
             assert click_schema["type"] == "object"
-            assert "query" in click_schema["required"]
+            assert "query" not in click_schema.get("required", [])
             props = click_schema["properties"]
-            assert props["query"]["type"] == "string"
+            assert "element" in props
+            assert "snapshot_id" in props
+            assert {"type": "string"} in props["query"]["anyOf"]
             assert props["dry_run"]["type"] == "boolean"
             for name in ("click", "type", "key", "scroll", "run_flow"):
                 dry_run = by_name[name].inputSchema["properties"]["dry_run"]
