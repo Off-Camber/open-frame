@@ -278,3 +278,20 @@ def test_app_matrix_flows_are_present_and_non_destructive() -> None:
     )
     assert "OPENFRAME_APP_MATRIX_STRICT" in gate
     assert "defect-list.md" in gate
+
+
+def test_invoice_canvas_demo_has_no_dom_controls() -> None:
+    page_path = (
+        Path(__file__).resolve().parent.parent
+        / "examples"
+        / "demo"
+        / "invoice-canvas"
+        / "index.html"
+    )
+    assert page_path.is_file()
+    text = page_path.read_text(encoding="utf-8")
+    assert "<canvas" in text
+    assert "<button" not in text
+    assert "<a " not in text
+    assert "role=" not in text
+    assert "aria-label" not in text
