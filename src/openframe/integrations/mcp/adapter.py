@@ -13,7 +13,7 @@ from concurrent.futures import TimeoutError as FuturesTimeoutError
 from dataclasses import asdict
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any
+from typing import Any, NoReturn
 
 from openframe import doctor as doctor_mod
 from openframe.act import ActError, Actuator
@@ -41,6 +41,7 @@ from openframe.recognize.match import (
     normalize_text,
 )
 from openframe.recognize.ocr.tesseract import OcrError, label_in_frame, ocr_controls
+from openframe.recognize.stale import STALE_PIXEL_THRESHOLD, point_inside, region_changed
 from openframe.runner import FlowRunner
 from openframe.runs import lookup_run_directory, run_directory
 from openframe.types import Frame, StepResult, Target
@@ -823,18 +824,79 @@ def _tool_click_element(args: dict[str, Any]) -> tuple[dict[str, Any], str | Non
 
     dry_run = _dry_run(args)
     click_kind = str(args.get("kind", "click")).strip()
-    _require_desktop(capture=True, interact=not dry_run)
     window_info = saved.get("window") if isinstance(saved.get("window"), dict) else {}
+    checks: dict[str, Any] = {"stale_pixel_threshold": STALE_PIXEL_THRESHOLD}
+    saved_id = _saved_window_id(window_info.get("id"))
+    if saved_id is None:
+        _fail_stale(
+            checks,
+            "saved_window_id",
+            snapshot_id,
+            element_number,
+            "The snapshot has no window id.",
+            run_id,
+        )
+    checks["saved_window_id"] = "passed"
+
+    _require_desktop(capture=True, interact=not dry_run)
     image_path = run_directory(run_id) / "capture.png"
     try:
-        frame = window(window_id=_optional_int(window_info.get("id")), out_path=str(image_path))
+        frame = window(window_id=saved_id, out_path=str(image_path))
     except CaptureError as exc:
-        _raise_stale_snapshot(snapshot_id, element_number, str(exc), run_id)
+        _fail_stale(checks, "recapture", snapshot_id, element_number, str(exc), run_id)
+    checks["recapture"] = "passed"
     write_frame_sidecar(frame)
+
+    saved_owner = str(window_info.get("owner") or "")
+    found_owner = str(frame.metadata.get("window_owner") or "")
+    if (
+        not _same_window_id(saved_id, frame.metadata.get("window_id"))
+        or found_owner.casefold() != saved_owner.casefold()
+    ):
+        _fail_stale(
+            checks,
+            "window_identity",
+            snapshot_id,
+            element_number,
+            "A different window answered to that id.",
+            run_id,
+        )
+    checks["window_identity"] = "passed"
 
     saved_scale = saved.get("scale")
     if not isinstance(saved_scale, int | float) or float(saved_scale) != frame.scale_factor:
-        _raise_stale_snapshot(snapshot_id, element_number, "The window scale changed.", run_id)
+        _fail_stale(
+            checks,
+            "scale",
+            snapshot_id,
+            element_number,
+            "The window scale changed.",
+            run_id,
+        )
+    checks["scale"] = "passed"
+
+    try:
+        front = frontmost_process_name()
+    except Exception:  # noqa: BLE001 — a failed frontmost read must not send the click
+        _fail_stale(
+            checks,
+            "frontmost",
+            snapshot_id,
+            element_number,
+            "The window is not in front.",
+            run_id,
+        )
+    if str(front).strip().casefold() != saved_owner.casefold():
+        _fail_stale(
+            checks,
+            "frontmost",
+            snapshot_id,
+            element_number,
+            "The window is not in front.",
+            run_id,
+        )
+    checks["frontmost"] = "passed"
+
     label = str(chosen.get("label") or "").strip()
     bounds = chosen.get("bounds") if isinstance(chosen.get("bounds"), dict) else {}
     try:
@@ -844,14 +906,72 @@ def _tool_click_element(args: dict[str, Any]) -> tuple[dict[str, Any], str | Non
         height = int(bounds["height"])
     except (KeyError, TypeError, ValueError) as exc:
         raise ValueError(f"element {element_number} has no bounds.") from exc
-    if label:
-        centre_x = origin_x + width // 2
-        centre_y = origin_y + height // 2
-        seen = label_in_frame(frame, centre_x, centre_y) or ""
-        if normalize_text(label) not in normalize_text(seen):
-            _raise_stale_snapshot(
-                snapshot_id, element_number, "The control's words changed.", run_id
-            )
+    centre_x = origin_x + width // 2
+    centre_y = origin_y + height // 2
+    if not point_inside(frame, centre_x, centre_y):
+        _fail_stale(
+            checks,
+            "inside_window",
+            snapshot_id,
+            element_number,
+            "The control is outside the window now.",
+            run_id,
+        )
+    checks["inside_window"] = "passed"
+
+    window_box = _element_pixel_box(origin_x, origin_y, width, height, frame)
+    snapshot_image = snapshot_dir / "capture.png"
+    before = load_frame_sidecar(snapshot_image)
+    pixels_changed = (
+        before is None
+        or frame.image_path is None
+        or region_changed(
+            snapshot_image,
+            _element_pixel_box(origin_x, origin_y, width, height, before),
+            frame.image_path,
+            window_box,
+        )
+    )
+    if pixels_changed:
+        _fail_stale(
+            checks,
+            "pixels",
+            snapshot_id,
+            element_number,
+            "The control's pixels changed.",
+            run_id,
+        )
+    checks["pixels"] = "passed"
+
+    screen_path = run_directory(run_id) / "screen.png"
+    try:
+        screen_frame = screen(out_path=str(screen_path))
+    except CaptureError:
+        _fail_stale(
+            checks,
+            "cover",
+            snapshot_id,
+            element_number,
+            "Something covers the control.",
+            run_id,
+        )
+    screen_box = _element_pixel_box(origin_x, origin_y, width, height, screen_frame)
+    covered = screen_frame.image_path is None or region_changed(
+        frame.image_path,
+        window_box,
+        screen_frame.image_path,
+        screen_box,
+    )
+    if covered:
+        _fail_stale(
+            checks,
+            "cover",
+            snapshot_id,
+            element_number,
+            "Something covers the control.",
+            run_id,
+        )
+    checks["cover"] = "passed"
 
     target = Target(
         x=origin_x,
@@ -891,6 +1011,7 @@ def _tool_click_element(args: dict[str, Any]) -> tuple[dict[str, Any], str | Non
         "selector": explicit_selector(args.get("selector")) or "first",
         "point": {"x": point[0], "y": point[1]},
         "target": asdict(target),
+        "stale_checks": checks,
     }
     if not dry_run:
         data["clicked_label"] = clicked_label
@@ -898,11 +1019,54 @@ def _tool_click_element(args: dict[str, Any]) -> tuple[dict[str, Any], str | Non
     return data, run_id, {"step_dir": str(artifact_dir)}
 
 
-def _raise_stale_snapshot(snapshot_id: str, element: int, reason: str, run_id: str) -> None:
+def _saved_window_id(value: Any) -> int | None:
+    if isinstance(value, bool) or not isinstance(value, int):
+        return None
+    return value
+
+
+def _same_window_id(saved: int, found: Any) -> bool:
+    return isinstance(found, int) and not isinstance(found, bool) and found == saved
+
+
+def _element_pixel_box(
+    x: int, y: int, width: int, height: int, frame: Frame
+) -> tuple[float, float, float, float]:
+    scale = frame.scale_factor if frame.scale_factor > 0 else 1.0
+    return (
+        (x - frame.origin_x) * scale,
+        (y - frame.origin_y) * scale,
+        width * scale,
+        height * scale,
+    )
+
+
+def _fail_stale(
+    checks: dict[str, Any],
+    name: str,
+    snapshot_id: str,
+    element: int,
+    reason: str,
+    run_id: str,
+) -> NoReturn:
+    checks[name] = "failed"
+    _raise_stale_snapshot(snapshot_id, element, reason, run_id, checks)
+
+
+def _raise_stale_snapshot(
+    snapshot_id: str,
+    element: int,
+    reason: str,
+    run_id: str,
+    checks: dict[str, Any] | None = None,
+) -> NoReturn:
+    data: dict[str, Any] = {"snapshot_id": snapshot_id, "element": element, "reason": reason}
+    if checks is not None:
+        data["stale_checks"] = checks
     raise MCPToolError(
         code="stale_snapshot",
         message=reason,
-        data={"snapshot_id": snapshot_id, "element": element, "reason": reason},
+        data=data,
         run_id=run_id,
     )
 
