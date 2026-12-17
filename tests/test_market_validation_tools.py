@@ -260,6 +260,16 @@ def test_median_and_ab_verdict_rules() -> None:
     assert cheaper_browser["kind"] == "inconclusive"
 
 
+def test_agent_tool_choice_matches_browser_actions() -> None:
+    browser = harness._agent_tool_choice("browser-only")
+    hybrid = harness._agent_tool_choice("hybrid")
+    assert browser["exclude_actions"] is None
+    assert hybrid["exclude_actions"] is None
+    assert browser["register_desktop"] is False
+    assert hybrid["register_desktop"] is True
+    assert "browser_use" not in sys.modules
+
+
 def test_load_ab_pair_yaml() -> None:
     pair = harness._load_scenario(EXAMPLES / "scenarios" / "ab" / "ab1.yaml")
     assert pair["thesis"] == "efficiency"

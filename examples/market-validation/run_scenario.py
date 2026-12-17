@@ -394,6 +394,18 @@ def _resolve_browser_executable() -> str | None:
     return None
 
 
+def _agent_tool_choice(mode: str) -> dict[str, Any]:
+    """Choose the browser action list and whether desktop tools are registered.
+
+    Browser-only and hybrid both pass no ``exclude_actions`` list. Hybrid
+    still registers the desktop_* tools.
+    """
+    return {
+        "exclude_actions": None,
+        "register_desktop": mode in {"hybrid", "openframe-only"},
+    }
+
+
 async def _run_agent(scenario: dict[str, Any], *, work_dir: Path) -> dict[str, Any]:
     """Run browser-use Agent for browser-only / hybrid scenarios."""
     started = time.perf_counter()
@@ -423,36 +435,15 @@ async def _run_agent(scenario: dict[str, Any], *, work_dir: Path) -> dict[str, A
     scenario = _apply_vars(scenario, vars_)
 
     mode = scenario.get("mode", "hybrid")
-    # Hybrid schemas get large; trim unused browser actions so the LLM keeps
-    # navigate/done + Open Frame desktop_* tools in a reliable output format.
-    exclude: list[str] | None = None
-    if mode == "hybrid":
-        exclude = [
-            "click",
-            "close",
-            "dropdown_options",
-            "evaluate",
-            "find_elements",
-            "find_text",
-            "go_back",
-            "input",
-            "read_file",
-            "replace_file",
-            "save_as_pdf",
-            "scroll",
-            "search",
-            "search_page",
-            "select_dropdown",
-            "send_keys",
-            "switch",
-            "upload_file",
-            "write_file",
-        ]
-    tools = Tools(exclude_actions=exclude)
+    choice = _agent_tool_choice(str(mode))
+    if choice["exclude_actions"] is None:
+        tools = Tools()
+    else:
+        tools = Tools(exclude_actions=choice["exclude_actions"])
     of_envelopes: list[dict[str, Any]] = []
     original = None
 
-    if mode in {"hybrid", "openframe-only"}:
+    if choice["register_desktop"]:
         import browser_use_openframe_tools as of_tools
 
         original = of_tools.call_openframe
