@@ -270,12 +270,150 @@ def test_agent_tool_choice_matches_browser_actions() -> None:
     assert "browser_use" not in sys.modules
 
 
+def test_file_contains_and_envelope_data_contains(tmp_path: Path) -> None:
+    (tmp_path / "submitted.txt").write_text("HANDOFF-4821\n", encoding="utf-8")
+    status, notes = harness._score(
+        {
+            "pass_checks": [
+                {"type": "file_contains", "path": "submitted.txt", "value": "HANDOFF-4821"}
+            ]
+        },
+        envelopes=[],
+        agent_final=None,
+        work_dir=tmp_path,
+    )
+    assert status == "pass"
+    assert notes == "all checks passed"
+    assert "browser_use" not in sys.modules
+
+    status, notes = harness._score(
+        {
+            "pass_checks": [
+                {"type": "file_contains", "path": "submitted.txt", "value": "HANDOFF-4821"}
+            ]
+        },
+        envelopes=[],
+        agent_final=None,
+        work_dir=tmp_path / "missing",
+    )
+    assert status == "fail"
+    assert "file_contains" in notes
+
+    envelopes = [
+        {
+            "step_tool": "desktop_click",
+            "mcp_tool": "click",
+            "envelope": {
+                "ok": True,
+                "data": {"caret": {"role": "AXTextArea", "value": "prefix HANDOFF-4821"}},
+                "error": None,
+            },
+        }
+    ]
+    status, _ = harness._score(
+        {
+            "pass_checks": [
+                {
+                    "type": "envelope_data_contains",
+                    "tool": "desktop_click",
+                    "path": "caret.value",
+                    "value": "HANDOFF-4821",
+                }
+            ]
+        },
+        envelopes=envelopes,
+        agent_final=None,
+    )
+    assert status == "pass"
+
+    envelopes[0]["envelope"]["data"]["caret"]["value"] = "title"
+    status, notes = harness._score(
+        {
+            "pass_checks": [
+                {
+                    "type": "envelope_data_contains",
+                    "tool": "desktop_click",
+                    "path": "caret.value",
+                    "value": "HANDOFF-4821",
+                }
+            ]
+        },
+        envelopes=envelopes,
+        agent_final=None,
+    )
+    assert status == "fail"
+    assert "caret.value" in notes
+
+
+def test_recorded_click_names_live_and_dry_run() -> None:
+    assert harness._recorded_step_tool("click", {"dry_run": False}) == "desktop_click"
+    assert harness._recorded_step_tool("click", {"dry_run": True}) == "desktop_click_dry_run"
+    assert harness._recorded_step_tool("click", None) == "desktop_click_dry_run"
+    assert "browser_use" not in sys.modules
+
+
+def test_adoption_verdict_reports_cost_per_passing_trial() -> None:
+    browser_fail = harness.summarize_arm_trials(
+        [
+            {"status": "fail", "metrics": {"cost_usd": 0.02}},
+            {"status": "fail", "metrics": {"cost_usd": 0.03}},
+            {"status": "fail", "metrics": {"cost_usd": 0.01}},
+        ]
+    )
+    hybrid = harness.summarize_arm_trials(
+        [
+            {"status": "pass", "metrics": {"cost_usd": 0.005}},
+            {"status": "fail", "metrics": {"cost_usd": 0.9}},
+            {"status": "pass", "metrics": {"cost_usd": 0.003}},
+            {"status": "pass", "metrics": {"cost_usd": 0.004}},
+        ]
+    )
+    verdict = harness.compare_ab_verdict("adoption", browser_fail, hybrid, pair_id="ab3")
+    assert verdict["kind"] == "adoption"
+    assert "cheaper" not in verdict["summary"].casefold()
+    assert "Hybrid pass rate 75%." in verdict["summary"]
+    assert "$0.004 per passing hybrid trial." in verdict["summary"]
+    assert "0.9" not in verdict["summary"]
+
+    both = harness.compare_ab_verdict(
+        "adoption",
+        harness.summarize_arm_trials(
+            [
+                {"status": "pass", "metrics": {"cost_usd": 0.02}},
+                {"status": "pass", "metrics": {"cost_usd": 0.02}},
+                {"status": "pass", "metrics": {"cost_usd": 0.02}},
+            ]
+        ),
+        harness.summarize_arm_trials(
+            [
+                {"status": "pass", "metrics": {"cost_usd": 0.01}},
+                {"status": "pass", "metrics": {"cost_usd": 0.01}},
+                {"status": "pass", "metrics": {"cost_usd": 0.01}},
+            ]
+        ),
+        pair_id="ab5",
+    )
+    assert both["summary"] == (
+        "the browser chose a button, and Open Frame refused and sent nothing."
+    )
+    assert "cheaper" not in both["summary"].casefold()
+
+
 def test_load_ab_pair_yaml() -> None:
     pair = harness._load_scenario(EXAMPLES / "scenarios" / "ab" / "ab1.yaml")
     assert pair["thesis"] == "efficiency"
     assert {arm["id"] for arm in pair["arms"]} == {"browser-only", "hybrid"}
     cap = harness._load_scenario(EXAMPLES / "scenarios" / "ab" / "ab2.yaml")
     assert cap["thesis"] == "capability"
+    adoption = [
+        harness._load_scenario(EXAMPLES / "scenarios" / "ab" / name)
+        for name in ("ab3.yaml", "ab4.yaml", "ab5.yaml")
+    ]
+    assert [pair["thesis"] for pair in adoption] == ["adoption", "adoption", "adoption"]
+    assert adoption[0]["arms"][1]["pass_checks"][0]["type"] == "file_contains"
+    assert adoption[1]["arms"][1]["pass_checks"][0]["path"] == "caret.value"
+    assert adoption[2]["arms"][1]["pass_checks"][0]["code"] == "ambiguous_target"
+    assert adoption[2]["arms"][0]["pass_checks"][0]["type"] == "agent_final_regex"
 
 
 @pytest.mark.skipif(not LIVE_MACOS, reason="live macOS Screen Recording required")

@@ -56,6 +56,110 @@ def _start_static_http_server(directory: Path) -> str:
     return f"http://{host}:{port}"
 
 
+def _start_submit_server(work_dir: Path) -> str:
+    """Serve a code form. A POST writes the field to ``work_dir/submitted.txt``."""
+    import threading
+    from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+    from urllib.parse import parse_qs
+
+    page = """<!DOCTYPE html>
+<html lang="en">
+<head><meta charset="utf-8" /><title>Handoff form</title></head>
+<body>
+  <h1>Handoff form</h1>
+  <form method="post" action="/submit">
+    <label>Code <input name="code" /></label>
+    <button type="submit">Submit</button>
+  </form>
+</body>
+</html>
+"""
+
+    class Handler(BaseHTTPRequestHandler):
+        def do_GET(self) -> None:
+            body = page.encode("utf-8")
+            self.send_response(200)
+            self.send_header("Content-Type", "text/html; charset=utf-8")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+        def do_POST(self) -> None:
+            length = int(self.headers.get("Content-Length") or "0")
+            raw = self.rfile.read(length).decode("utf-8", errors="replace")
+            fields = parse_qs(raw, keep_blank_values=True)
+            value = (fields.get("code") or [""])[0]
+            (work_dir / "submitted.txt").write_text(value, encoding="utf-8")
+            body = b"saved"
+            self.send_response(200)
+            self.send_header("Content-Type", "text/plain; charset=utf-8")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+        def log_message(self, fmt: str, *args: object) -> None:
+            print(f"{self.address_string()} - {fmt % args}")
+
+    server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    _http_servers.append(server)
+    host, port = server.server_address[:2]
+    return f"http://{host}:{port}/"
+
+
+def _start_pay_server() -> str:
+    """Serve a page with two controls whose visible words contain Pay."""
+    import threading
+    from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+    page = """<!DOCTYPE html>
+<html lang="en">
+<head><meta charset="utf-8" /><title>Pay choice</title></head>
+<body>
+  <h1>Pay choice</h1>
+  <button type="button">Pay invoice</button>
+  <button type="button">Pay later</button>
+</body>
+</html>
+"""
+
+    class Handler(BaseHTTPRequestHandler):
+        def do_GET(self) -> None:
+            body = page.encode("utf-8")
+            self.send_response(200)
+            self.send_header("Content-Type", "text/html; charset=utf-8")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+        def log_message(self, fmt: str, *args: object) -> None:
+            print(f"{self.address_string()} - {fmt % args}")
+
+    server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    _http_servers.append(server)
+    host, port = server.server_address[:2]
+    return f"http://{host}:{port}/"
+
+
+def _open_textedit_body() -> None:
+    """Open a new TextEdit document whose body is exactly HANDOFF-4821.
+
+    Sets the document text through AppleScript. It does not click or type.
+    """
+    import subprocess
+
+    script = (
+        'tell application "TextEdit"\n'
+        "make new document\n"
+        'set text of front document to "HANDOFF-4821"\n'
+        "end tell"
+    )
+    subprocess.run(["osascript", "-e", script], check=True, timeout=30)
+
+
 def _stop_http_servers() -> None:
     while _http_servers:
         server = _http_servers.pop()
@@ -101,6 +205,11 @@ def _prepare_scenario(scenario: dict[str, Any], *, work_dir: Path) -> dict[str, 
         # browser-use blocks file:// (no hostname); serve over localhost HTTP.
         base = _start_static_http_server(fixtures)
         vars_["handoff_html"] = f"{base}/handoff.html"
+    elif prepare == "handoff_code":
+        _open_textedit_body()
+        vars_["handoff_form"] = _start_submit_server(work_dir)
+    elif prepare == "pay_page":
+        vars_["pay_page"] = _start_pay_server()
     elif prepare == "scroll_probe_flow":
         page = (ROOT / "examples" / "demo" / "scroll-probe" / "index.html").resolve()
         src = (ROOT / "examples" / "flows" / "scroll-until-found" / "flow.yaml").read_text(
@@ -156,6 +265,7 @@ def _run_deterministic(scenario: dict[str, Any], *, work_dir: Path) -> dict[str,
         mcp_tool = {
             "desktop_capture": "capture",
             "desktop_find": "find",
+            "desktop_click": "click",
             "desktop_click_dry_run": "click",
             "desktop_scroll": "scroll",
             "desktop_run_flow": "run_flow",
@@ -169,7 +279,7 @@ def _run_deterministic(scenario: dict[str, Any], *, work_dir: Path) -> dict[str,
         envelope = call_openframe(mcp_tool, args)
         envelopes.append({"step_tool": tool, "mcp_tool": mcp_tool, "envelope": envelope})
 
-    status, notes = _score(scenario, envelopes=envelopes, agent_final=None)
+    status, notes = _score(scenario, envelopes=envelopes, agent_final=None, work_dir=work_dir)
     return {
         "status": status,
         "notes": notes,
@@ -183,11 +293,21 @@ def _run_deterministic(scenario: dict[str, Any], *, work_dir: Path) -> dict[str,
     }
 
 
+def _data_at_path(data: Any, path: str) -> Any:
+    cursor = data
+    for part in path.split("."):
+        if not isinstance(cursor, dict) or part not in cursor:
+            return None
+        cursor = cursor[part]
+    return cursor
+
+
 def _score(
     scenario: dict[str, Any],
     *,
     envelopes: list[dict[str, Any]],
     agent_final: str | None,
+    work_dir: Path | None = None,
 ) -> tuple[str, str]:
     checks = scenario.get("pass_checks") or []
     failures: list[str] = []
@@ -249,6 +369,28 @@ def _score(
                         break
             if not hit:
                 failures.append(f"details_truthy {key} missing for {tool}")
+        elif kind == "file_contains":
+            relative = str(check.get("path") or "")
+            expected = str(check.get("value") or "")
+            path = Path(relative)
+            if work_dir is None or not relative or path.is_absolute():
+                failures.append(f"file_contains cannot read {relative!r}")
+            else:
+                target = work_dir / path
+                text = target.read_text(encoding="utf-8") if target.is_file() else ""
+                if expected not in text:
+                    failures.append(f"file_contains {expected!r} missing in {relative}")
+        elif kind == "envelope_data_contains":
+            tool = check["tool"]
+            path = str(check.get("path") or "")
+            expected = str(check.get("value") or "")
+            found = by_tool.get(tool) or []
+            data = (found[-1].get("data") or {}) if found else {}
+            actual = _data_at_path(data, path) if path else None
+            if actual is None or expected not in str(actual):
+                failures.append(
+                    f"envelope_data_contains {path}={expected!r} failed for {tool} (got {actual!r})"
+                )
         else:
             failures.append(f"unknown check type {kind!r}")
 
@@ -450,14 +592,13 @@ async def _run_agent(scenario: dict[str, Any], *, work_dir: Path) -> dict[str, A
 
         def recording_call(tool: str, args: dict[str, Any] | None = None) -> dict[str, Any]:
             envelope = original(tool, args)
-            mapped = {
-                "capture": "desktop_capture",
-                "find": "desktop_find",
-                "click": "desktop_click_dry_run",
-                "scroll": "desktop_scroll",
-                "run_flow": "desktop_run_flow",
-            }.get(tool, tool)
-            of_envelopes.append({"step_tool": mapped, "mcp_tool": tool, "envelope": envelope})
+            of_envelopes.append(
+                {
+                    "step_tool": _recorded_step_tool(tool, args),
+                    "mcp_tool": tool,
+                    "envelope": envelope,
+                }
+            )
             return envelope
 
         of_tools.call_openframe = recording_call  # type: ignore[attr-defined]
@@ -483,7 +624,7 @@ async def _run_agent(scenario: dict[str, Any], *, work_dir: Path) -> dict[str, A
             of_tools.call_openframe = original  # type: ignore[attr-defined]
         return _blocked("scenario prompt is empty", of_envelopes)
 
-    browser_kwargs: dict[str, Any] = {"headless": True}
+    browser_kwargs: dict[str, Any] = {"headless": not bool(setup.get("headed"))}
     executable = _resolve_browser_executable()
     if executable:
         browser_kwargs["executable_path"] = executable
@@ -553,7 +694,12 @@ async def _run_agent(scenario: dict[str, Any], *, work_dir: Path) -> dict[str, A
     except Exception:  # noqa: BLE001
         final = str(history)
 
-    status, notes = _score(scenario, envelopes=of_envelopes, agent_final=str(final or ""))
+    status, notes = _score(
+        scenario,
+        envelopes=of_envelopes,
+        agent_final=str(final or ""),
+        work_dir=work_dir,
+    )
     return {
         "status": status,
         "notes": notes,
@@ -697,14 +843,60 @@ def summarize_arm_trials(trials: list[dict[str, Any]]) -> dict[str, Any]:
         "median_total_tokens": median(_vals("total_tokens")),
         "median_cost_usd": median(_vals("cost_usd")),
         "median_steps": median(_vals("steps")),
+        "median_passing_cost_usd": median(
+            [
+                (trial.get("metrics") or {}).get("cost_usd")
+                for trial in passed
+                if (trial.get("metrics") or {}).get("cost_usd") is not None
+            ]
+        ),
         "blocked_notes": [t.get("notes") for t in blocked],
     }
 
 
+def _recorded_step_tool(tool: str, args: dict[str, Any] | None) -> str:
+    """Name the desktop action that produced an MCP envelope."""
+    if tool == "click":
+        dry_run = True
+        if args is not None and "dry_run" in args:
+            dry_run = bool(args["dry_run"])
+        return "desktop_click_dry_run" if dry_run else "desktop_click"
+    return {
+        "capture": "desktop_capture",
+        "find": "desktop_find",
+        "scroll": "desktop_scroll",
+        "run_flow": "desktop_run_flow",
+    }.get(tool, tool)
+
+
 def compare_ab_verdict(
-    thesis: str, browser_only: dict[str, Any], hybrid: dict[str, Any]
+    thesis: str,
+    browser_only: dict[str, Any],
+    hybrid: dict[str, Any],
+    *,
+    pair_id: str | None = None,
 ) -> dict[str, str]:
-    """Mechanical verdict. Never claims cheaper from a capability-only pair."""
+    """Mechanical verdict. Never claims cheaper from a capability or adoption pair."""
+    if thesis == "adoption":
+        both_passed = (
+            browser_only["pass_rate"] >= PASS_RATE_THRESHOLD
+            and hybrid["pass_rate"] >= PASS_RATE_THRESHOLD
+        )
+        if pair_id == "ab5" and both_passed:
+            return {
+                "kind": "adoption",
+                "summary": ("the browser chose a button, and Open Frame refused and sent nothing."),
+            }
+        rate = float(hybrid["pass_rate"])
+        cost = hybrid.get("median_passing_cost_usd")
+        if cost is None:
+            dollars = "No passing hybrid trial."
+        else:
+            dollars = f"${float(cost):.4g} per passing hybrid trial."
+        return {
+            "kind": "adoption",
+            "summary": f"Hybrid pass rate {rate:.0%}. {dollars}",
+        }
     if thesis == "capability":
         if hybrid["pass_rate"] >= PASS_RATE_THRESHOLD and browser_only["pass_rate"] == 0:
             return {
@@ -788,6 +980,8 @@ def _arm_to_scenario(pair: dict[str, Any], arm: dict[str, Any]) -> dict[str, Any
         setup["prepare"] = pair["prepare"]
     if pair.get("app"):
         setup["app"] = pair["app"]
+    if pair.get("headed"):
+        setup["headed"] = True
     return {
         "id": f"{pair['id']}-{arm['id']}",
         "name": pair.get("name", pair["id"]),
@@ -934,13 +1128,14 @@ def _run_ab_pair(
         str(pair.get("thesis") or ""),
         stats.get("browser-only") or summarize_arm_trials([]),
         stats.get("hybrid") or summarize_arm_trials([]),
+        pair_id=str(pair.get("id") or ""),
     )
     _write_ab_comparison(out_dir, pair, stats, verdict)
     thesis = str(pair.get("thesis") or "")
     exit_fail = 0
     hybrid_fail = (stats.get("hybrid") or {}).get("n_fail", 0)
     browser_fail = (stats.get("browser-only") or {}).get("n_fail", 0)
-    if thesis == "capability":
+    if thesis == "capability" or (thesis == "adoption" and pair.get("id") != "ab5"):
         if hybrid_fail:
             exit_fail = 1
     elif browser_fail or hybrid_fail:

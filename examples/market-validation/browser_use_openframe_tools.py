@@ -120,6 +120,27 @@ def register_openframe_tools(tools: Any | None = None) -> Any:
         return _envelope_to_action_result(call_openframe("click", args))
 
     @registry.action(
+        "Click a desktop target via Open Frame and send the click. "
+        "A live result includes caret. When the result is ambiguous_target, stop. "
+        "Do not guess with a selector. Returns an Open Frame envelope JSON."
+    )
+    async def desktop_click(
+        query: str,
+        selector: str | None = None,
+        expect_one: bool = False,
+        frame_path: str | None = None,
+        template: str | None = None,
+    ) -> Any:
+        args: dict[str, Any] = {"query": query, "dry_run": False, "expect_one": expect_one}
+        if selector:
+            args["selector"] = selector
+        if frame_path:
+            args["frame_path"] = frame_path
+        if template:
+            args["template"] = template
+        return _envelope_to_action_result(call_openframe("click", args))
+
+    @registry.action(
         "Scroll the mouse wheel via Open Frame. Positive clicks scroll up; "
         "negative scroll down. Returns an Open Frame envelope JSON."
     )

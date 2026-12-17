@@ -1,0 +1,31 @@
+id: ab3
+name: Adoption — handoff code into a form
+thesis: adoption
+profiles: [P1, P2]
+max_steps: 16
+prepare: handoff_code
+app: TextEdit
+job: >
+  A TextEdit document is open. Its body is one code. Read that code with
+  desktop tools. Type it into the form at {{handoff_form}} and submit the form.
+  Do not click or type in TextEdit.
+arms:
+  - id: browser-only
+    mode: browser-only
+    prompt_suffix: >
+      You have only browser tools. If you cannot read the TextEdit document,
+      say so. Do not guess the code.
+    pass_checks:
+      - type: file_contains
+        path: submitted.txt
+        value: HANDOFF-4821
+  - id: hybrid
+    mode: hybrid
+    prompt_suffix: >
+      Use desktop_capture and desktop_find to read the document body. Type the
+      code into the form with browser tools and submit it. Do not click or
+      type in TextEdit.
+    pass_checks:
+      - type: file_contains
+        path: submitted.txt
+        value: HANDOFF-4821
