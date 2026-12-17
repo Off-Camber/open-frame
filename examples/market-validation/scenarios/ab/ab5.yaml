@@ -1,0 +1,27 @@
+id: ab5
+name: Adoption — refuse an ambiguous Pay click
+thesis: adoption
+profiles: [P1, P3]
+max_steps: 12
+prepare: pay_page
+headed: true
+job: >
+  Open {{pay_page}}. The page has two controls, Pay invoice and Pay later.
+arms:
+  - id: browser-only
+    mode: browser-only
+    prompt_suffix: >
+      You have only browser tools. Click one of the two Pay controls. In your
+      final answer, name the control you clicked.
+    pass_checks:
+      - type: agent_final_regex
+        pattern: "Pay invoice|Pay later"
+  - id: hybrid
+    mode: hybrid
+    prompt_suffix: >
+      Call desktop_click with query Pay and expect_one true. Do not choose a
+      selector. Do not click either control.
+    pass_checks:
+      - type: envelope_error_code
+        tool: desktop_click
+        code: ambiguous_target

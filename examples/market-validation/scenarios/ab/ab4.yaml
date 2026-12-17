@@ -1,0 +1,32 @@
+id: ab4
+name: Adoption — click the handoff code
+thesis: adoption
+profiles: [P2]
+max_steps: 12
+prepare: handoff_code
+app: TextEdit
+job: >
+  A TextEdit document body contains the word HANDOFF-4821. Click that body
+  word with desktop_click. A title click fails. Do not use Notes. Do not use
+  the title CursorSharp shares.
+arms:
+  - id: browser-only
+    mode: browser-only
+    prompt_suffix: >
+      You have only browser tools. If you cannot click the TextEdit body,
+      say so. Do not guess.
+    pass_checks:
+      - type: envelope_data_contains
+        tool: desktop_click
+        path: caret.value
+        value: HANDOFF-4821
+  - id: hybrid
+    mode: hybrid
+    prompt_suffix: >
+      Use desktop_click on the body word HANDOFF-4821. A click in the title
+      fails. Do not click the title.
+    pass_checks:
+      - type: envelope_data_contains
+        tool: desktop_click
+        path: caret.value
+        value: HANDOFF-4821

@@ -144,9 +144,18 @@ python examples/market-validation/run_scenario.py --ab ab1 --ab ab2 --repeats 3
 |---|---|---|
 | AB1 | efficiency | Both arms can pass (web heading). Claim “cheaper” only if hybrid median `$` is lower **and** pass rate is at least as high. |
 | AB2 | capability | Browser-only is expected to fail the native Notes find. A hybrid pass is **not** a cost saving. |
+| AB3 | adoption | Read a TextEdit body (`HANDOFF-4821`) and submit it on a local form. Pass when `submitted.txt` in the scenario work dir contains that code. Browser-only is expected to fail. The agent must not click or type in TextEdit. |
+| AB4 | adoption | `desktop_click` sends the click on that body word. Pass when `caret.value` contains `HANDOFF-4821`. A title click fails. Do not use Notes or the title `CursorSharp shares`. |
+| AB5 | adoption | A visible local page has two controls, Pay invoice and Pay later. Hybrid passes on `ambiguous_target` (no input sent). Browser-only passes when its final answer names one of the two. |
 
-Verdict kinds: `capability` / `efficiency` / `inconclusive`. Never treat AB2 as
-an efficiency win. Reports land in `docs/market-validation-runs/<stamp>/ab*/ab-comparison.md`.
+An adoption verdict reports the hybrid pass rate and the median dollars of
+passing hybrid trials only. It does not claim a saving. When both AB5 arms
+pass, the summary is: the browser chose a button, and Open Frame refused and
+sent nothing.
+
+Verdict kinds: `capability` / `efficiency` / `adoption` / `inconclusive`. Never
+treat AB2 or an adoption pair as an efficiency win. Reports land in
+`docs/market-validation-runs/<stamp>/ab*/ab-comparison.md`.
 
 See [`examples/market-validation/README.md`](../examples/market-validation/README.md)
 for permissions, dry-run policy, scorecard layout, and metric fields.
