@@ -1,0 +1,138 @@
+{
+  "scenario": {
+    "id": "ab2-hybrid-t3",
+    "name": "Capability \u2014 native Notes find",
+    "profiles": [
+      "P1",
+      "P2"
+    ],
+    "mode": "hybrid",
+    "max_steps": 14,
+    "prompt": "Complete BOTH parts. 1) Open {{handoff_html}} and confirm the heading mentions \"Open Frame handoff\". 2) Find the native Notes app chrome: call desktop_capture then desktop_find with query \"Notes\". Do not click. Report both the page heading and the Open Frame find result.\nAvailable custom tools include desktop_capture and desktop_find \u2014 you MUST call them for part 2 (do not claim they are missing).",
+    "setup": {
+      "prepare": "handoff_html",
+      "app": "Notes"
+    },
+    "pass_checks": [
+      {
+        "type": "envelope_ok",
+        "tool": "desktop_find"
+      },
+      {
+        "type": "count_gte",
+        "tool": "desktop_find",
+        "value": 1
+      },
+      {
+        "type": "agent_final_regex",
+        "pattern": "handoff|Notes|Open Frame"
+      }
+    ],
+    "thesis": "capability",
+    "arm": "hybrid",
+    "pair": "ab2"
+  },
+  "result": {
+    "status": "pass",
+    "notes": "all checks passed",
+    "envelopes": [
+      {
+        "step_tool": "desktop_capture",
+        "mcp_tool": "capture",
+        "envelope": {
+          "ok": true,
+          "tool": "capture",
+          "run_id": "20261217T030546Z",
+          "data": {
+            "frame": {
+              "width": 3420,
+              "height": 2214,
+              "scale_factor": 2.0,
+              "source": "screen:1",
+              "captured_at": "2026-12-17T03:05:46.892457+00:00",
+              "image_path": "/Users/ben/.openframe/runs/20261217T030546Z/capture.png",
+              "metadata": {
+                "backend": "screencapture",
+                "display_index": 1,
+                "physical_width": 3420,
+                "physical_height": 2214
+              },
+              "origin_x": 0,
+              "origin_y": 0
+            },
+            "mode": "screen"
+          },
+          "error": null,
+          "artifacts": {
+            "run_dir": "/Users/ben/.openframe/runs/20261217T030546Z"
+          }
+        }
+      },
+      {
+        "step_tool": "desktop_find",
+        "mcp_tool": "find",
+        "envelope": {
+          "ok": true,
+          "tool": "find",
+          "run_id": null,
+          "data": {
+            "query": "Notes",
+            "strategy": "first",
+            "source": "screen:1",
+            "count": 3,
+            "targets": [
+              {
+                "x": 1756,
+                "y": 263,
+                "width": 74,
+                "height": 20,
+                "confidence": 0.96,
+                "source": "ocr:tesseract",
+                "coordinate_space": "physical",
+                "label": null,
+                "text": "Notes"
+              },
+              {
+                "x": 1774,
+                "y": 295,
+                "width": 56,
+                "height": 15,
+                "confidence": 0.89,
+                "source": "ocr:tesseract",
+                "coordinate_space": "physical",
+                "label": null,
+                "text": "notes"
+              },
+              {
+                "x": 1340,
+                "y": 399,
+                "width": 72,
+                "height": 20,
+                "confidence": 0.85,
+                "source": "ocr:tesseract",
+                "coordinate_space": "physical",
+                "label": null,
+                "text": "Notes"
+              }
+            ]
+          },
+          "error": null,
+          "artifacts": {}
+        }
+      }
+    ],
+    "agent_final": "PART 1 - Page Heading Confirmed:\nThe heading on http://127.0.0.1:50469/handoff.html reads: \"Open Frame handoff\"\nFull page text: \"Open Frame handoff - Hybrid market-validation fixture \u2014 browser-use reads this page; Open Frame finds native UI.\"\n\nPART 2 - Desktop Find Result:\nSuccessfully called desktop_capture to capture the screen (result: openframe:capture ok)\nSuccessfully called desktop_find with query \"Notes\" to locate the native Notes app (result: openframe:find ok)\n\nBoth parts completed as requested. The page heading confirms the handoff page is properly loaded, and the Open Frame native UI search for the Notes app was executed without clicking.",
+    "history": "AgentHistoryList(all_results=[ActionResult(is_done=False, success=None, judgement=None, error=None, attachments=None, images=None, long_term_memory='Found initial url and automatically loaded it. Navigated to http://127.0.0.1:50469/handoff.html', extracted_content='\ud83d\udd17 Navigated to http://127.0.0.1:50469/handoff.html', include_extracted_content_only_once=False, metadata=None, include_in_memory=False), ActionResult(is_done=False, success=None, judgement=None, error=None, attachments=None, images=None, long_term_memory='openframe:capture ok', extracted_content='{\\n  \"ok\": true,\\n  \"tool\": \"capture\",\\n  \"run_id\": \"20261217T030546Z\",\\n  \"data\": {\\n    \"frame\": {\\n      \"width\": 3420,\\n      \"height\": 2214,\\n      \"scale_factor\": 2.0,\\n      \"source\": \"screen:1\",\\n      \"captured_at\": \"2026-12-17T03:05:46.892457+00:00\",\\n      \"image_path\": \"/Users/ben/.openframe/runs/20261217T030546Z/capture.png\",\\n      \"metadata\": {\\n        \"backend\": \"screencapture\",\\n        \"display_index\": 1,\\n        \"physical_width\": 3420,\\n        \"physical_height\": 2214\\n      },\\n      \"origin_x\": 0,\\n      \"origin_y\": 0\\n    },\\n    \"mode\": \"screen\"\\n  },\\n  \"error\": null,\\n  \"artifacts\": {\\n    \"run_dir\": \"/Users/ben/.openframe/runs/20261217T030546Z\"\\n  }\\n}', include_extracted_content_only_once=False, metadata={'openframe': {'ok': True, 'tool': 'capture', 'run_id': '20261217T030546Z', 'data': {'frame': {'width': 3420, 'height': 2214, 'scale_factor': 2.0, 'source': 'screen:1', 'captured_at': '2026-12-17T03:05:46.892457+00:00', 'image_path': '/Users/ben/.openframe/runs/20261217T030546Z/capture.png', 'metadata': {'backend': 'screencapture', 'display_index': 1, 'physical_width': 3420, 'physical_height': 2214}, 'origin_x': 0, 'origin_y': 0}, 'mode': 'screen'}, 'error': None, 'artifacts': {'run_dir': '/Users/ben/.openframe/runs/20261217T030546Z'}}}, include_in_memory=False), ActionResult(is_done=False, success=None, judgement=None, error=None, attachments=None, images=None, long_term_memory='openframe:find ok', extracted_content='{\\n  \"ok\": true,\\n  \"tool\": \"find\",\\n  \"run_id\": null,\\n  \"data\": {\\n    \"query\": \"Notes\",\\n    \"strategy\": \"first\",\\n    \"source\": \"screen:1\",\\n    \"count\": 3,\\n    \"targets\": [\\n      {\\n        \"x\": 1756,\\n        \"y\": 263,\\n        \"width\": 74,\\n        \"height\": 20,\\n        \"confidence\": 0.96,\\n        \"source\": \"ocr:tesseract\",\\n        \"coordinate_space\": \"physical\",\\n        \"label\": null,\\n        \"text\": \"Notes\"\\n      },\\n      {\\n        \"x\": 1774,\\n        \"y\": 295,\\n        \"width\": 56,\\n        \"height\": 15,\\n        \"confidence\": 0.89,\\n        \"source\": \"ocr:tesseract\",\\n        \"coordinate_space\": \"physical\",\\n        \"label\": null,\\n        \"text\": \"notes\"\\n      },\\n      {\\n        \"x\": 1340,\\n        \"y\": 399,\\n        \"width\": 72,\\n        \"height\": 20,\\n        \"confidence\": 0.85,\\n        \"source\": \"ocr:tesseract\",\\n        \"coordinate_space\": \"physical\",\\n        \"label\": null,\\n        \"text\": \"Notes\"\\n      }\\n    ]\\n  },\\n  \"error\": null,\\n  \"artifacts\": {}\\n}', include_extracted_content_only_once=False, metadata={'openframe': {'ok': True, 'tool': 'find', 'run_id': None, 'data': {'query': 'Notes', 'strategy': 'first', 'source': 'screen:1', 'count': 3, 'targets': [{'x': 1756, 'y': 263, 'width': 74, 'height': 20, 'confidence': 0.96, 'source': 'ocr:tesseract', 'coordinate_space': 'physical', 'label': None, 'text': 'Notes'}, {'x': 1774, 'y': 295, 'width': 56, 'height': 15, 'confidence': 0.89, 'source': 'ocr:tesseract', 'coordinate_space': 'physical', 'label': None, 'text': 'notes'}, {'x': 1340, 'y': 399, 'width': 72, 'height': 20, 'confidence': 0.85, 'source': 'ocr:tesseract', 'coordinate_space': 'physical', 'label': None, 'text': 'Notes'}]}, 'error': None, 'artifacts': {}}}, include_in_memory=False), ActionResult(is_done=True, success=True, judgement=None, error=None, attachments=[], images=None, long_term_memory='Task completed: True - PART 1 - Page Heading Confirmed:\\nThe heading on http://127.0.0.1:50469/handoff.html reads: \"Open Fra - 557 more characters', extracted_content='PART 1 - Page Heading Confirmed:\\nThe heading on http://127.0.0.1:50469/handoff.html reads: \"Open Frame handoff\"\\nFull page text: \"Open Frame handoff - Hybrid market-validation fixture \u2014 browser-use reads this page; Open Frame finds native UI.\"\\n\\nPART 2 - Desktop Find Result:\\nSuccessfully called desktop_capture to capture the screen (result: openframe:capture ok)\\nSuccessfully called desktop_find with query \"Notes\" to locate the native Notes app (result: openframe:find ok)\\n\\nBoth parts completed as requested. The page heading confirms the handoff page is properly loaded, and the Open Frame native UI search for the Notes app was executed without clicking.', include_extracted_content_only_once=False, metadata=None, include_in_memory=False)], all_model_outputs=[{'navigate': {'url': 'http://127.0.0.1:50469/handoff.html', 'new_tab': False}, 'interacted_element': None}, {'desktop_capture': {'mode': 'screen'}, 'interacted_element': None}, {'desktop_find': {'query': 'Notes', 'strategy': 'first'}, 'interacted_element': None}, {'done': {'text': 'PART 1 - Page Heading Confirmed:\\nThe heading on http://127.0.0.1:50469/handoff.html reads: \"Open Frame handoff\"\\nFull page text: \"Open Frame handoff - Hybrid market-validation fixture \u2014 browser-use reads this page; Open Frame finds native UI.\"\\n\\nPART 2 - Desktop Find Result:\\nSuccessfully called desktop_capture to capture the screen (result: openframe:capture ok)\\nSuccessfully called desktop_find with query \"Notes\" to locate the native Notes app (result: openframe:find ok)\\n\\nBoth parts completed as requested. The page heading confirms the handoff page is properly loaded, and the Open Frame native UI search for the Notes app was executed without clicking.', 'success': True, 'files_to_display': []}, 'interacted_element': None}])",
+    "metrics": {
+      "wall_seconds": 13.671,
+      "steps": 4,
+      "model": "claude-haiku-4-5-20251001",
+      "prompt_tokens": 31647,
+      "completion_tokens": 752,
+      "total_tokens": 32399,
+      "cached_tokens": 31578,
+      "cost_usd": 0.010435550000000002,
+      "usage_complete": true
+    }
+  }
+}

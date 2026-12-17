@@ -1,0 +1,40 @@
+{
+  "pair": "ab2",
+  "thesis": "capability",
+  "verdict": {
+    "kind": "capability",
+    "summary": "Open Frame required: hybrid met the pass threshold; browser-only did not pass. Not an efficiency claim."
+  },
+  "arms": {
+    "browser-only": {
+      "n": 3,
+      "n_blocked": 0,
+      "n_pass": 0,
+      "n_fail": 3,
+      "pass_rate": 0.0,
+      "median_wall_seconds": 7.321,
+      "median_total_tokens": 10009.0,
+      "median_cost_usd": 0.00426465,
+      "median_steps": 2.0,
+      "blocked_notes": []
+    },
+    "hybrid": {
+      "n": 3,
+      "n_blocked": 0,
+      "n_pass": 3,
+      "n_fail": 0,
+      "pass_rate": 1.0,
+      "median_wall_seconds": 15.358,
+      "median_total_tokens": 43072.0,
+      "median_cost_usd": 0.0134199,
+      "median_steps": 5.0,
+      "blocked_notes": []
+    }
+  },
+  "delta_hybrid_minus_browser": {
+    "wall_seconds": 8.037,
+    "total_tokens": 33063.0,
+    "cost_usd": 0.00915525,
+    "steps": 3.0
+  }
+}

@@ -1,0 +1,42 @@
+{
+  "scenario": {
+    "id": "ab1-hybrid-t3",
+    "name": "Efficiency \u2014 web heading extraction",
+    "profiles": [
+      "P1"
+    ],
+    "mode": "hybrid",
+    "max_steps": 8,
+    "prompt": "Open {{handoff_html}} in the browser and report the exact H1 heading text on the page. Include the heading in your final answer.\nDesktop_* tools are available, but this heading is on the web page \u2014 prefer browser tools. Do not click native UI.",
+    "setup": {
+      "prepare": "handoff_html"
+    },
+    "pass_checks": [
+      {
+        "type": "agent_final_regex",
+        "pattern": "Open Frame handoff"
+      }
+    ],
+    "thesis": "efficiency",
+    "arm": "hybrid",
+    "pair": "ab1"
+  },
+  "result": {
+    "status": "pass",
+    "notes": "all checks passed",
+    "envelopes": [],
+    "agent_final": "Successfully opened http://127.0.0.1:50328/handoff.html and extracted the H1 heading text.\n\n**H1 Heading:** Open Frame handoff\n\nThe page contains this main heading along with supporting text that reads: \"Hybrid market-validation fixture \u2014 browser-use reads this page; Open Frame finds native UI.\"",
+    "history": "AgentHistoryList(all_results=[ActionResult(is_done=False, success=None, judgement=None, error=None, attachments=None, images=None, long_term_memory='Found initial url and automatically loaded it. Navigated to http://127.0.0.1:50328/handoff.html', extracted_content='\ud83d\udd17 Navigated to http://127.0.0.1:50328/handoff.html', include_extracted_content_only_once=False, metadata=None, include_in_memory=False), ActionResult(is_done=False, success=None, judgement=None, error=None, attachments=None, images=None, long_term_memory='Waited for 3 seconds', extracted_content='Waited for 3 seconds', include_extracted_content_only_once=False, metadata=None, include_in_memory=False), ActionResult(is_done=False, success=None, judgement=None, error=None, attachments=None, images=None, long_term_memory='<url>\\nhttp://127.0.0.1:50328/handoff.html\\n</url>\\n<query>\\nH1 heading text on the page\\n</query>\\n<result>\\nThe H1 heading text on the page is:\\n\\n**\"Open Frame handoff\"**\\n</result>', extracted_content='<url>\\nhttp://127.0.0.1:50328/handoff.html\\n</url>\\n<query>\\nH1 heading text on the page\\n</query>\\n<result>\\nThe H1 heading text on the page is:\\n\\n**\"Open Frame handoff\"**\\n</result>', include_extracted_content_only_once=False, metadata=None, include_in_memory=False), ActionResult(is_done=True, success=True, judgement=None, error=None, attachments=[], images=None, long_term_memory='Task completed: True - Successfully opened http://127.0.0.1:50328/handoff.html and extracted the H1 heading text.\\n\\n**H1 Hea - 196 more characters', extracted_content='Successfully opened http://127.0.0.1:50328/handoff.html and extracted the H1 heading text.\\n\\n**H1 Heading:** Open Frame handoff\\n\\nThe page contains this main heading along with supporting text that reads: \"Hybrid market-validation fixture \u2014 browser-use reads this page; Open Frame finds native UI.\"', include_extracted_content_only_once=False, metadata=None, include_in_memory=False)], all_model_outputs=[{'navigate': {'url': 'http://127.0.0.1:50328/handoff.html', 'new_tab': False}, 'interacted_element': None}, {'wait': {'seconds': 3}, 'interacted_element': None}, {'extract': {'query': 'H1 heading text on the page', 'extract_links': False, 'extract_images': False, 'start_from_char': 0, 'already_collected': []}, 'interacted_element': None}, {'done': {'text': 'Successfully opened http://127.0.0.1:50328/handoff.html and extracted the H1 heading text.\\n\\n**H1 Heading:** Open Frame handoff\\n\\nThe page contains this main heading along with supporting text that reads: \"Hybrid market-validation fixture \u2014 browser-use reads this page; Open Frame finds native UI.\"', 'success': True, 'files_to_display': []}, 'interacted_element': None}])",
+    "metrics": {
+      "wall_seconds": 10.996,
+      "steps": 4,
+      "model": "claude-haiku-4-5-20251001",
+      "prompt_tokens": 32017,
+      "completion_tokens": 586,
+      "total_tokens": 32603,
+      "cached_tokens": 31578,
+      "cost_usd": 0.00985305,
+      "usage_complete": true
+    }
+  }
+}
