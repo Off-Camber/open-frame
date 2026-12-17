@@ -82,6 +82,7 @@ If `run_flow` returns `ok: false`, inspect artifacts:
 ## MCP tool set
 
 - `capture`
+- `elements`
 - `find`
 - `click`
 - `type`

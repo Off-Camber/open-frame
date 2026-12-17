@@ -419,6 +419,65 @@ def _control_clusters(words: list[dict[str, Any]]) -> list[list[dict[str, Any]]]
     return clusters
 
 
+def ocr_controls(frame: Frame) -> list[dict[str, Any]]:
+    """Return every OCR control in a captured frame, in logical click coordinates."""
+    if not frame.image_path:
+        return []
+    return controls_from_words(image_words(frame.image_path), frame)
+
+
+def controls_from_words(words: list[dict[str, Any]], frame: Frame) -> list[dict[str, Any]]:
+    """Group OCR words into controls. Words are already read; this does not call Tesseract."""
+    lines: dict[tuple[Any, ...], list[dict[str, Any]]] = {}
+    for word in words:
+        if not isinstance(word, dict):
+            continue
+        text = str(word.get("text") or "").strip()
+        if not text:
+            continue
+        try:
+            left = int(word["left"])
+            top = int(word["top"])
+            width = int(word["width"])
+            height = int(word["height"])
+        except (TypeError, ValueError, KeyError):
+            continue
+        if width <= 0 or height <= 0:
+            continue
+        line = word.get("line")
+        key = line if isinstance(line, tuple) else (0,)
+        lines.setdefault(key, []).append(
+            {"text": text, "left": left, "top": top, "width": width, "height": height}
+        )
+
+    controls: list[dict[str, Any]] = []
+    for key in sorted(lines):
+        for cluster in _control_clusters(lines[key]):
+            ordered = sorted(cluster, key=lambda item: (item["left"], item["top"]))
+            controls.append(
+                {
+                    "text": " ".join(str(item["text"]) for item in ordered),
+                    "bounds": _logical_bounds(ordered, frame),
+                }
+            )
+    return controls
+
+
+def _logical_bounds(words: list[dict[str, Any]], frame: Frame) -> dict[str, float]:
+    """Convert a control's pixel box to logical click coordinates."""
+    scale = frame.scale_factor if frame.scale_factor > 0 else 1.0
+    left = min(int(item["left"]) for item in words)
+    top = min(int(item["top"]) for item in words)
+    right = max(int(item["left"]) + int(item["width"]) for item in words)
+    bottom = max(int(item["top"]) + int(item["height"]) for item in words)
+    return {
+        "x": left / scale + frame.origin_x,
+        "y": top / scale + frame.origin_y,
+        "width": (right - left) / scale,
+        "height": (bottom - top) / scale,
+    }
+
+
 def _same_control(left: dict[str, Any], right: dict[str, Any]) -> bool:
     gap = int(right["left"]) - (int(left["left"]) + int(left["width"]))
     if gap < 0:
