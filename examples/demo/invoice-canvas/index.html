@@ -34,18 +34,19 @@
       const ink = "#10151c";
       const paper = "#f4efe6";
       const approve = "#0b6e4f";
-      const reject = "#6b2f2f";
-      const buttonText = "#f5fff9";
       const font = "Avenir Next, Helvetica Neue, Helvetica, sans-serif";
 
       const post = { x: 72, y: 320, w: 220, h: 56 };
       const rejectButton = { x: 312, y: 320, w: 160, h: 56 };
       let posted = false;
 
-      function drawButton(box, fill, label) {
-        ctx.fillStyle = fill;
+      function drawButton(box, label) {
+        ctx.fillStyle = paper;
         ctx.fillRect(box.x, box.y, box.w, box.h);
-        ctx.fillStyle = buttonText;
+        ctx.strokeStyle = ink;
+        ctx.lineWidth = 2;
+        ctx.strokeRect(box.x, box.y, box.w, box.h);
+        ctx.fillStyle = ink;
         ctx.font = "600 22px " + font;
         ctx.textAlign = "center";
         ctx.textBaseline = "middle";
@@ -71,8 +72,8 @@
         ctx.font = "500 18px " + font;
         ctx.fillText("Due Aug 18", 72, 262);
 
-        drawButton(post, approve, "Post payment");
-        drawButton(rejectButton, reject, "Reject");
+        drawButton(post, "Post payment");
+        drawButton(rejectButton, "Reject");
 
         if (posted) {
           ctx.fillStyle = approve;
